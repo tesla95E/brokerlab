@@ -8,7 +8,7 @@ const main = document.querySelector("main");
 const storageKey = "brokerlab.2026-01-16.v1";
 const pathLabels = { acasa: "Acasă", ordine: "În ordine", aleatoriu: "Test aleatoriu", categorii: "Categorii", greseli: "Greșeli" };
 const letters = ["A", "B", "C"];
-const testSizes = [10, 20, 40];
+const standardTestSize = 40;
 const questionTime = 60_000;
 const expiredAnswer = -1;
 const icon = (name) => `<i class="icon i-${name}" aria-hidden="true"></i>`;
@@ -85,7 +85,7 @@ function home() {
   const studyLabel = state.order.done ? "Vezi rezultatul" : started ? "Continuă în ordine" : "Începe în ordine";
   const modes = [
     ["ordine", "list-numbers", "", "În ordine", "Parcurgi întrebările în ordinea din PDF, cu feedback după fiecare răspuns.", started ? "Deschide parcurgerea" : "Începe parcurgerea"],
-    ["aleatoriu", "shuffle", "amber", "Test aleatoriu", "Alegi câte întrebări vrei și primești un set amestecat, fără repetări.", "Configurează un test"],
+    ["aleatoriu", "shuffle", "amber", "Test aleatoriu", "Primești un set de 40 de întrebări, cu cronometru opțional.", "Configurează un test"],
     ["categorii", "squares-four", "green", "Pe categorii", "Alegi un subiect și exersezi întrebările din acea temă.", "Vezi categoriile"],
   ];
 
@@ -129,26 +129,21 @@ function topicList() {
 }
 
 function setup(path, topic, session, forceNew) {
-  const total = topic?.ids.length ?? questions.length;
+  const size = Math.min(standardTestSize, topic?.ids.length ?? questions.length);
   const title = topic?.name ?? "Test aleatoriu";
-  const sizes = topic ? [...testSizes.filter((size) => size < total), total] : testSizes;
-  const selectedSize = sizes.includes(session?.ids.length) ? session.ids.length : topic ? sizes[0] : 20;
   const details = topic
-    ? "După fiecare răspuns vezi rezultatul și un reper de memorare."
-    : session?.ids.length === total
+    ? "Scorul și răspunsurile apar la final."
+    : session?.ids.length === questions.length
       ? "Testul anterior a folosit toată banca. Începând cu testul nou, seturile consecutive vor fi distincte."
       : "Seturile aleatorii consecutive nu au întrebări în comun.";
 
-  return `<div class="study">${heading(title, `${countLabel(total)} disponibile pentru acest test.`)}
+  return `<div class="study">${heading(title, `${size} ${size >= 20 ? "de " : ""}întrebări în acest test.`)}
     <div class="setup-card">
       <h2>${forceNew && session ? "Configurează un test nou" : "Configurează testul"}</h2>
       <form id="test-setup" data-path="${path}">
-        <fieldset class="length"><legend>Număr de întrebări</legend>
-          <div class="pills">${sizes.map((size) => `<label class="pill"><input class="visually-hidden" type="radio" name="length" value="${size}" ${size === selectedSize ? "checked" : ""}>${size === total ? `Toate (${total})` : size}</label>`).join("")}</div>
-        </fieldset>
         ${topic ? "" : `<label class="timer-option">
           <input type="checkbox" name="timed" ${session?.timed ? "checked" : ""} aria-describedby="timer-note">
-          <span><strong>1 minut pe întrebare</strong><small id="timer-note">Confirmă răspunsul înainte să expire timpul.</small></span>
+          <span><strong>1 minut pe întrebare</strong><small id="timer-note">Mergi mai departe înainte să expire timpul.</small></span>
         </label>`}
         <p>${details}</p>
         <div class="setup-actions"><button type="submit" class="button primary">${icon("play")} Începe testul</button>
@@ -165,21 +160,23 @@ function quiz(session, ids, title, path) {
   const graded = selected !== undefined;
   const correct = selected === question.key;
   const last = session.index === ids.length - 1;
+  const inOrder = path === "ordine";
+  const nextLabel = last ? "Vezi rezultatul" : "Următoarea întrebare";
   const answers = Object.entries(session.answers);
-  const orderCorrect = path === "ordine" ? answers.filter(([id, answer]) => answer === byId.get(Number(id)).key).length : 0;
+  const orderCorrect = inOrder ? answers.filter(([id, answer]) => answer === byId.get(Number(id)).key).length : 0;
   const timing = session.timed && !graded;
   if (timing && !session.deadline) {
     session.deadline = Date.now() + questionTime;
     save();
   }
-  activeQuiz = { session, ids, question, graded };
+  activeQuiz = { session, ids, question, graded, inOrder };
 
   return `<div class="study">
     <div class="quiz-header${timing ? " timed" : ""}">
       <div class="quiz-meta"><span>${title}</span><span>Întrebarea ${session.index + 1} din ${ids.length}</span></div>
       ${progress(answers.length, ids.length, "Progres în această sesiune")}
       ${timing ? `<div class="countdown" role="timer">${icon("clock")} Timp rămas <strong id="remaining-time"></strong></div>` : ""}
-      ${path === "ordine" ? orderTotals(orderCorrect, answers.length - orderCorrect) : ""}
+      ${inOrder ? orderTotals(orderCorrect, answers.length - orderCorrect) : ""}
     </div>
     <section class="paper-panel" aria-labelledby="question-title">
       <span class="question-tag">${icon(byTopic.get(question.topic).icon)} ${byTopic.get(question.topic).name}</span>
@@ -189,7 +186,7 @@ function quiz(session, ids, title, path) {
         <fieldset class="options" ${graded ? "disabled" : ""}>
           <legend class="visually-hidden">Alege o singură variantă</legend>
           ${question.options.map((answer, index) => {
-            const status = !graded ? "" : index === question.key ? "correct" : index === selected ? "wrong" : "";
+            const status = !graded || !inOrder ? "" : index === question.key ? "correct" : index === selected ? "wrong" : "";
             return `<label class="option ${graded ? "locked" : ""} ${status}">
               <input type="radio" name="answer" value="${index}" class="visually-hidden" ${index === selected ? "checked" : ""}>
               <span class="answer-letter">${letters[index]}</span><span class="answer-text">${escape(answer)}</span>
@@ -197,32 +194,33 @@ function quiz(session, ids, title, path) {
             </label>`;
           }).join("")}
         </fieldset>
-        ${graded ? `<div class="feedback ${correct ? "ok" : ""}" id="feedback" tabindex="-1">
-          <strong>${icon(correct ? "check" : "lightbulb")} ${correct ? "Corect" : `${selected === expiredAnswer ? "Timp expirat · " : ""}Răspuns corect · ${letters[question.key]}`}</strong>
+        ${graded && inOrder ? `<div class="feedback ${correct ? "ok" : ""}" id="feedback" tabindex="-1">
+          <strong>${icon(correct ? "check" : "lightbulb")} ${correct ? "Corect" : `Răspuns corect · ${letters[question.key]}`}</strong>
           <p>${escape(question.hint)}</p>
         </div>` : ""}
+        ${selected === expiredAnswer ? '<p class="timeout-note" id="timeout-note" tabindex="-1">Timp expirat.</p>' : ""}
         <div class="quiz-actions">
           <button type="button" class="button secondary" data-action="prev" ${session.index === 0 || timing ? "disabled" : ""}>Întrebarea anterioară</button>
-          ${graded ? `<button type="button" class="button primary" data-action="next">${last ? "Vezi rezultatul" : "Următoarea întrebare"}</button>` : '<button type="submit" class="button primary" id="verify" disabled>Verifică răspunsul</button>'}
+          ${graded ? `<button type="button" class="button primary" data-action="next">${nextLabel}</button>` : `<button type="submit" class="button primary" id="submit-answer" disabled>${inOrder ? "Verifică răspunsul" : nextLabel}</button>`}
         </div>
       </form>
     </section>
-    <p class="keyboard"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> alegi răspunsul <span aria-hidden="true">·</span> <kbd>Enter</kbd> ${graded ? "mergi mai departe" : "verifici"}</p>
-    ${path === "greseli/test" ? '<p class="quiz-config"><a href="#greseli">Vezi lista de greșeli</a></p>' : path === "ordine" ? "" : `<p class="quiz-config"><a href="#${path}/configurare">Configurează un test nou</a></p>`}
+    <p class="keyboard"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> alegi răspunsul <span aria-hidden="true">·</span> <kbd>Enter</kbd> ${inOrder && !graded ? "verifici" : "mergi mai departe"}</p>
+    ${path === "greseli/test" ? '<p class="quiz-config"><a href="#greseli">Vezi lista de greșeli</a></p>' : inOrder ? "" : `<p class="quiz-config"><a href="#${path}/configurare">Configurează un test nou</a></p>`}
   </div>`;
 }
 
-function reviewEntry(id, answer) {
+function reviewEntry(id, answer, showHint = false) {
   const question = byId.get(id);
   const correct = answer === question.key;
   const picked = answer === expiredAnswer ? "Timp expirat" : question.options[answer];
   return `<details><summary>Nr. ${id} · ${escape(question.text)}</summary>
     ${correct ? "" : `<p class="picked-answer"><strong>Răspunsul tău</strong> · ${escape(picked)}</p>`}
     <p class="key-answer"><strong>Răspuns corect</strong> · ${escape(question.options[question.key])}</p>
-    <p><strong>De reținut</strong> · ${escape(question.hint)}</p></details>`;
+    ${showHint ? `<p><strong>De reținut</strong> · ${escape(question.hint)}</p>` : ""}</details>`;
 }
 
-function answerReview(correct, mistakes, answers) {
+function answerReview(correct, mistakes, answers, showHints) {
   const groups = [["correct", "Corecte", "check", correct], ["wrong", "Greșite", "x", mistakes]];
   const defaultTab = mistakes.length ? "wrong" : "correct";
   return `<section class="section review" aria-labelledby="review-title"><h2 id="review-title">Răspunsuri</h2>
@@ -230,7 +228,7 @@ function answerReview(correct, mistakes, answers) {
       ${groups.map(([key, name, glyph, ids]) => `<button class="answer-tab" type="button" role="tab" id="tab-${key}" aria-controls="panel-${key}" aria-selected="${key === defaultTab}" tabindex="${key === defaultTab ? 0 : -1}" data-review-tab>${icon(glyph)} ${name} <strong>${ids.length}</strong></button>`).join("")}
     </div>
     ${groups.map(([key, name, glyph, ids]) => `<div role="tabpanel" id="panel-${key}" aria-labelledby="tab-${key}" tabindex="0" ${key === defaultTab ? "" : "hidden"}>
-      ${ids.length ? ids.map((id) => reviewEntry(id, answers[id])).join("") : `<p class="review-empty">Niciun răspuns în această filă.</p>`}
+      ${ids.length ? ids.map((id) => reviewEntry(id, answers[id], showHints)).join("") : `<p class="review-empty">Niciun răspuns în această filă.</p>`}
     </div>`).join("")}
   </section>`;
 }
@@ -275,7 +273,7 @@ function results(session, ids, title, path) {
         ${redoLink}
       </div>
     </section>
-    ${answerReview(correct, mistakes, session.answers)}
+    ${answerReview(correct, mistakes, session.answers, path === "ordine")}
   </div>`;
 }
 
@@ -343,20 +341,16 @@ function makeSession(ids) {
 
 function startTest(form) {
   const { key } = route();
-  const fields = new FormData(form);
-  const size = Number(fields.get("length"));
   const topic = byTopic.get(key);
   if (topic) {
-    if (size !== topic.ids.length && !(size < topic.ids.length && testSizes.includes(size))) return;
-    state.categoryTests[key] = makeSession(shuffle(topic.ids).slice(0, size));
+    state.categoryTests[key] = makeSession(shuffle(topic.ids).slice(0, standardTestSize));
   } else {
-    if (!testSizes.includes(size)) return;
     settleRandomTimeout();
     const previous = new Set(state.random?.ids);
     const unused = allIds.filter((id) => !previous.has(id));
     // Older tests could contain the whole bank. Start a new sequence if it has no room for a disjoint set.
-    const pool = unused.length >= size ? unused : allIds;
-    state.random = { ...makeSession(shuffle(pool).slice(0, size)), timed: fields.has("timed") };
+    const pool = unused.length >= standardTestSize ? unused : allIds;
+    state.random = { ...makeSession(shuffle(pool).slice(0, standardTestSize)), timed: new FormData(form).has("timed") };
   }
   save();
   go(form.dataset.path);
@@ -366,23 +360,31 @@ function storeAnswer(session, id, answer) {
   session.answers[id] = answer;
   state.latest[id] = answer;
   delete session.deadline;
-  save();
 }
 
 function settleRandomTimeout() {
   const session = state.random;
   if (session?.deadline && Date.now() >= session.deadline) {
     storeAnswer(session, session.ids[session.index], expiredAnswer);
+    save();
   }
 }
 
-function grade(answer) {
+function advanceQuestion({ session, ids }) {
+  if (session.index < ids.length - 1) session.index += 1;
+  else session.done = true;
+}
+
+function submitAnswer(answer) {
   if (!activeQuiz || activeQuiz.graded) return;
-  const { session, question } = activeQuiz;
+  const { session, question, inOrder } = activeQuiz;
   settleRandomTimeout();
   if (session.answers[question.id] === undefined) storeAnswer(session, question.id, answer);
-  render();
-  document.querySelector("#feedback")?.focus();
+  const advance = !inOrder && answer !== expiredAnswer;
+  if (advance) advanceQuestion(activeQuiz);
+  save();
+  render(advance);
+  if (!advance) main.querySelector("#feedback, #timeout-note")?.focus();
 }
 
 function updateTimer() {
@@ -390,7 +392,7 @@ function updateTimer() {
   if (!timer) return;
   const seconds = Math.ceil((activeQuiz.session.deadline - Date.now()) / 1000);
   if (seconds <= 0) {
-    grade(expiredAnswer);
+    submitAnswer(expiredAnswer);
     return;
   }
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -413,12 +415,12 @@ main.addEventListener("submit", (event) => {
   if (event.target.id === "test-setup") startTest(event.target);
   if (event.target.id === "question-form") {
     const checked = event.target.querySelector("input:checked");
-    if (checked) grade(Number(checked.value));
+    if (checked) submitAnswer(Number(checked.value));
   }
 });
 
 main.addEventListener("change", (event) => {
-  if (event.target.name === "answer") document.querySelector("#verify").disabled = false;
+  if (event.target.name === "answer") main.querySelector("#submit-answer").disabled = false;
 });
 
 main.addEventListener("click", (event) => {
@@ -437,9 +439,7 @@ main.addEventListener("click", (event) => {
   } else if (activeQuiz && action === "prev" && activeQuiz.session.index > 0 && (!activeQuiz.session.timed || activeQuiz.graded)) {
     activeQuiz.session.index -= 1;
   } else if (activeQuiz && action === "next" && activeQuiz.graded) {
-    const { session, ids } = activeQuiz;
-    if (session.index < ids.length - 1) session.index += 1;
-    else session.done = true;
+    advanceQuestion(activeQuiz);
   } else return;
   save();
   render(true);
@@ -459,10 +459,10 @@ document.addEventListener("keydown", (event) => {
   if (["1", "2", "3"].includes(event.key) && !activeQuiz.graded) {
     const radio = main.querySelector(`input[value="${Number(event.key) - 1}"]`);
     radio.checked = true;
-    document.querySelector("#verify").disabled = false;
+    main.querySelector("#submit-answer").disabled = false;
     event.preventDefault();
   } else if (event.key === "Enter") {
-    const button = main.querySelector("#verify, [data-action=next]");
+    const button = main.querySelector("#submit-answer, [data-action=next]");
     if (button && !button.disabled) {
       event.preventDefault();
       button.click();

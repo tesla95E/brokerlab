@@ -190,12 +190,14 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .option.correct .answer-letter { background: #d7efdf; color: #24583a; }
 .option.wrong { background: #fff0ef; border-color: #eab7b1; color: #6d2928; }
 .option.wrong .answer-letter { background: #f9dcd9; color: #792c29; }
+.option.locked:has(input:checked):not(.correct, .wrong) { background: #f3e9ff; border-color: #9665c8; }
 .answer-status { flex: none; }
 .feedback { margin-top: 13px; border-radius: 11px; padding: 12px 14px; background: #f3edf8; border: 1px solid #e7dbf2; }
 .feedback strong { display: flex; align-items: center; gap: 7px; color: #552982; }
 .feedback p { margin-top: 4px; font-size: .92rem; }
 .feedback.ok { color: #1b4d32; background: #edf8f1; border-color: #c5e5cf; }
 .feedback.ok strong { color: inherit; }
+.timeout-note { margin-top: 12px; color: #762f33; font-weight: 750; }
 .quiz-actions, .result-actions { margin-top: 17px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 9px; }
 .keyboard { font-size: .78rem; text-align: center; margin-top: 12px; color: var(--muted); }
 kbd { background: #fff; border: 1px solid var(--border); border-radius: 4px; color: var(--ink); font: 750 .73rem Manrope, sans-serif; padding: 1px 4px; }
@@ -203,12 +205,6 @@ kbd { background: #fff; border: 1px solid var(--border); border-radius: 4px; col
 .setup-card, .topics { margin-top: 22px; }
 .setup-card h2 { margin-bottom: 13px; }
 .setup-card p { margin: 9px 0 15px; color: var(--muted); }
-fieldset.length { margin: 15px 0 18px; }
-.length legend { font-weight: 800; margin-bottom: 9px; }
-.pills { display: flex; gap: 7px; flex-wrap: wrap; }
-.pill { position: relative; display: inline-flex; padding: 7px 12px; min-width: 42px; justify-content: center; border: 1px solid #ded5e6; border-radius: 8px; font-weight: 750; cursor: pointer; }
-.pill:has(input:checked) { background: var(--lavender); color: #4d2386; border-color: #a47acb; }
-.pill:has(input:focus-visible) { outline: 3px solid #8252c9; outline-offset: 2px; }
 .timer-option { display: flex; align-items: center; gap: 11px; width: fit-content; max-width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 9px; background: #fcfbfe; cursor: pointer; }
 .timer-option input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: #6134a5; }
 .timer-option small { display: block; color: var(--muted); font-size: .82rem; }
