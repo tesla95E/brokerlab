@@ -143,7 +143,7 @@ function setup(path, topic, session, forceNew) {
       <form id="test-setup" data-path="${path}">
         ${topic ? "" : `<label class="timer-option">
           <input type="checkbox" name="timed" ${session?.timed ? "checked" : ""} aria-describedby="timer-note">
-          <span><strong>1 minut pe întrebare</strong><small id="timer-note">Mergi mai departe înainte să expire timpul.</small></span>
+          <span><strong>1 minut pe întrebare</strong><small id="timer-note">La expirare, întrebarea se marchează greșită și testul continuă automat.</small></span>
         </label>`}
         <p>${details}</p>
         <div class="setup-actions"><button type="submit" class="button primary">${icon("play")} Începe testul</button>
@@ -165,6 +165,7 @@ function quiz(session, ids, title, path) {
   const answers = Object.entries(session.answers);
   const orderCorrect = inOrder ? answers.filter(([id, answer]) => answer === byId.get(Number(id)).key).length : 0;
   const timing = session.timed && !graded;
+  const previousTimedOut = timing && session.answers[ids[session.index - 1]] === expiredAnswer;
   if (timing && !session.deadline) {
     session.deadline = Date.now() + questionTime;
     save();
@@ -176,11 +177,12 @@ function quiz(session, ids, title, path) {
       <div class="quiz-meta"><span>${title}</span><span>Întrebarea ${session.index + 1} din ${ids.length}</span></div>
       ${progress(answers.length, ids.length, "Progres în această sesiune")}
       ${timing ? `<div class="countdown" role="timer">${icon("clock")} Timp rămas <strong id="remaining-time"></strong></div>` : ""}
+      ${previousTimedOut ? '<p class="timeout-note" id="timeout-note">Timp expirat la întrebarea anterioară.</p>' : ""}
       ${inOrder ? orderTotals(orderCorrect, answers.length - orderCorrect) : ""}
     </div>
     <section class="paper-panel" aria-labelledby="question-title">
       <span class="question-tag">${icon(byTopic.get(question.topic).icon)} ${byTopic.get(question.topic).name}</span>
-      <h1 id="question-title" class="question-title" tabindex="-1">${escape(question.text)}</h1>
+      <h1 id="question-title" class="question-title" tabindex="-1" ${previousTimedOut ? 'aria-describedby="timeout-note"' : ""}>${escape(question.text)}</h1>
       <p class="question-source">Nr. ${question.id} din PDF <span aria-hidden="true">·</span> pagina ${question.page}</p>
       <form id="question-form">
         <fieldset class="options" ${graded ? "disabled" : ""}>
@@ -198,7 +200,7 @@ function quiz(session, ids, title, path) {
           <strong>${icon(correct ? "check" : "lightbulb")} ${correct ? "Corect" : `Răspuns corect · ${letters[question.key]}`}</strong>
           <p>${escape(question.hint)}</p>
         </div>` : ""}
-        ${selected === expiredAnswer ? '<p class="timeout-note" id="timeout-note" tabindex="-1">Timp expirat.</p>' : ""}
+        ${selected === expiredAnswer ? '<p class="timeout-note">Timp expirat.</p>' : ""}
         <div class="quiz-actions">
           <button type="button" class="button secondary" data-action="prev" ${session.index === 0 || timing ? "disabled" : ""}>Întrebarea anterioară</button>
           ${graded ? `<button type="button" class="button primary" data-action="next">${nextLabel}</button>` : `<button type="submit" class="button primary" id="submit-answer" disabled>${inOrder ? "Verifică răspunsul" : nextLabel}</button>`}
@@ -364,10 +366,11 @@ function storeAnswer(session, id, answer) {
 
 function settleRandomTimeout() {
   const session = state.random;
-  if (session?.deadline && Date.now() >= session.deadline) {
-    storeAnswer(session, session.ids[session.index], expiredAnswer);
-    save();
-  }
+  if (!session?.deadline || Date.now() < session.deadline) return false;
+  storeAnswer(session, session.ids[session.index], expiredAnswer);
+  advanceQuestion({ session, ids: session.ids });
+  save();
+  return true;
 }
 
 function advanceQuestion({ session, ids }) {
@@ -378,13 +381,15 @@ function advanceQuestion({ session, ids }) {
 function submitAnswer(answer) {
   if (!activeQuiz || activeQuiz.graded) return;
   const { session, question, inOrder } = activeQuiz;
-  settleRandomTimeout();
-  if (session.answers[question.id] === undefined) storeAnswer(session, question.id, answer);
-  const advance = !inOrder && answer !== expiredAnswer;
-  if (advance) advanceQuestion(activeQuiz);
+  if (settleRandomTimeout() && session === state.random) {
+    render(true);
+    return;
+  }
+  storeAnswer(session, question.id, answer);
+  if (!inOrder) advanceQuestion(activeQuiz);
   save();
-  render(advance);
-  if (!advance) main.querySelector("#feedback, #timeout-note")?.focus();
+  render(!inOrder);
+  if (inOrder) main.querySelector("#feedback")?.focus();
 }
 
 function updateTimer() {
@@ -392,7 +397,7 @@ function updateTimer() {
   if (!timer) return;
   const seconds = Math.ceil((activeQuiz.session.deadline - Date.now()) / 1000);
   if (seconds <= 0) {
-    submitAnswer(expiredAnswer);
+    render(true);
     return;
   }
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -476,4 +481,11 @@ document.querySelector(".skip-link").addEventListener("click", (event) => {
 });
 
 window.addEventListener("hashchange", () => render(true));
+
+// Resume tests saved while an expired question still required a manual advance.
+const random = state.random;
+if (random?.timed && !random.done && random.answers[random.ids[random.index]] === expiredAnswer) {
+  advanceQuestion({ session: random, ids: random.ids });
+  save();
+}
 render();
